@@ -171,7 +171,8 @@ export default function (pi: ExtensionAPI) {
 	let release: (() => void) | undefined;
 
 	const show = (ctx: ExtensionContext, line?: string) =>
-		ctx.ui.setWidget("voice", line ? () => new Text(line, 1, 0) : undefined);
+		// A blank row on each side keeps it apart from the conversation and from the prompt.
+		ctx.ui.setWidget("voice", line ? () => new Text(line, 1, 1) : undefined);
 
 	const listen = (ctx: ExtensionContext, one: Take) => {
 		const { theme } = ctx.ui;
