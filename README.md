@@ -12,7 +12,7 @@ Dictation for [Pi](https://pi.dev): hold the space bar, speak, and read your wor
 pi install git:github.com/uael/pi-live-dictation
 ```
 
-Then run `/login openrouter` in Pi. It needs a terminal that reports the release of a key (the [Kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/)), such as Kitty or Ghostty. In a terminal that does not, the space bar only types spaces.
+Then run `/login openrouter` in Pi. It needs a terminal that reports the release of a key (the [Kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/)), such as Kitty or Ghostty. In a terminal that does not, the space bar only types spaces. The key must also repeat at least every 130 ms, as it does by default on macOS: this rhythm tells a held bar from spaces that a program sends.
 
 ## Use
 
