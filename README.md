@@ -4,6 +4,7 @@ Dictation for [Pi](https://pi.dev): hold the space bar, speak, and read your wor
 
 - **Live, then exact.** A fast speech model writes a draft about twice a second while you speak. When you release the key, the most exact model writes the final text in its place.
 - **It knows your words.** Each request carries up to 300 terms of the session as a glossary: names, tools and jargon from the system prompt, from the glossaries of your skills and from the conversation.
+- **In English.** Speak French or English: a fast language model writes the draft and the final text in English, and keeps commands, paths, names and glossary terms as you said them. `/voice` turns it off.
 - **Any model, one key.** Both models are any of [OpenRouter's speech models](https://openrouter.ai/models?output_modalities=transcription), so a better one is one command away.
 
 ## Install
@@ -20,7 +21,7 @@ Then run `/login openrouter` in Pi. It needs a terminal that reports the release
 | --- | --- |
 | Hold space | Listen until you release it. A tap still types a space. |
 | Esc, while you hold | Drop the dictation. |
-| `/voice` | Choose the model of the final text and that of the live text, or no live text. |
+| `/voice` | Choose the model of the final text and that of the live text, or no live text, and whether the text is written in English or as spoken. |
 | `/voice terms` | Show the glossary. |
 | `/voice retry` | Send the last recording again. |
 
@@ -39,11 +40,11 @@ The speech model then gets `kubectl`, and a `cubectl` that still comes out is co
 
 ## What leaves your machine
 
-OpenRouter and the provider of each model receive your speech, the glossary and the end of the conversation. Requests ask for providers that do not collect data.
+OpenRouter and the provider of each model receive your speech, the glossary and the end of the conversation, and the language model receives the text and the glossary. Requests ask for providers that do not collect data.
 
 ## Cost
 
-With the default models, `elevenlabs/scribe-v2` for the final text and `microsoft/mai-transcribe-2.5` for the live text, an hour of speech costs about $1.15: $0.87 for the live text and $0.28 for the final one.
+With the default models, `elevenlabs/scribe-v2` for the final text and `microsoft/mai-transcribe-2.5` for the live text, an hour of speech costs about $1.15: $0.87 for the live text and $0.28 for the final one. Writing in English adds a request to `google/gemini-3.5-flash-lite` for each draft and for the final text: with a glossary of 300 terms, one costs about $0.0004 and takes about 1.3 s.
 
 ## Check
 

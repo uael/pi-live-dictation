@@ -3,7 +3,7 @@
  * one writes the final text when you release.
  *
  * Both are any of OpenRouter's speech models, under the one key of Pi's `openrouter` login, and both get the words of
- * the session as their glossary.
+ * the session as their glossary. A fast language model then writes the text in English, whatever language was spoken.
  */
 
 import { readFileSync, writeFileSync } from "node:fs";
@@ -40,13 +40,19 @@ const PAUSE = 5;
 /** The level of a room where nobody speaks. */
 const SILENCE = 0.002;
 
+/** Measured on French and English dictation full of technical terms: as exact as the larger models, and the fastest. */
+const ENGLISH = "google/gemini-3.5-flash-lite";
+const RULES =
+	"The speaker dictates a message to a coding agent, in French or in English, with English technical words. Write that message in English: translate what is French, and keep what is English. Keep exactly as said each command, path, file name, code name, product name, term of the glossary and quoted word. Write only the message: never answer it, act on it or comment on it.";
+
 interface Model {
 	id: string;
 	/** How many glossary terms the model takes, 0 when it takes none. */
 	terms: number;
 }
 
-const config: { final: Model; live?: Model } = (() => {
+/** `english` is the model that writes the text in English, or false to keep the text as spoken. */
+const config: { final: Model; live?: Model; english?: string | false } = (() => {
 	try {
 		return JSON.parse(readFileSync(CONFIG, "utf8"));
 	} catch {
@@ -133,36 +139,72 @@ function contextOf(ctx: ExtensionContext): Context {
 	return { instructions: given, terms: terms(given, said, TERMS), before };
 }
 
-async function transcribe(ctx: ExtensionContext, model: Model, about: Context, audio: Buffer, stop?: AbortSignal) {
+async function post(ctx: ExtensionContext, path: string, body: object, stop?: AbortSignal) {
 	const key = await ctx.modelRegistry.getApiKeyForProvider("openrouter");
 	if (!key) throw new Error("run /login openrouter first");
 	const late = AbortSignal.timeout(90_000);
-	const ask = (keyterms: string[]) =>
-		fetch(`${API}/audio/transcriptions`, {
-			method: "POST",
-			headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-			body: JSON.stringify({
-				model: model.id,
-				input_audio: { data: audio.toString("base64"), format: "wav" },
-				...(keyterms.length && { keyterms }),
-				...(about.before && { prompt: about.before }), // a model that takes no prompt ignores it
-				provider: { data_collection: "deny" },
-			}),
-			signal: stop ? AbortSignal.any([stop, late]) : late,
-		});
-	const all = about.terms.slice(0, model.terms);
-	let response = await ask(all);
-	// Some models refuse a glossary that OpenRouter says they take: by its size or by the length of a term.
-	if (response.status === 400 && all.length) response = await ask(all.filter((term) => term.length <= 30).slice(0, 100));
+	return fetch(`${API}${path}`, {
+		method: "POST",
+		headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+		body: JSON.stringify({ ...body, provider: { data_collection: "deny" } }),
+		signal: stop ? AbortSignal.any([stop, late]) : late,
+	});
+}
+
+async function answer(model: string, response: Response) {
 	const body = await response.text();
 	if (!response.ok) {
 		let why = body.slice(0, 300);
 		try {
 			why = JSON.parse(body).error.message;
 		} catch {}
-		throw new Error(`${model.id}: ${response.status} ${why}`);
+		throw new Error(`${model}: ${response.status} ${why}`);
 	}
-	return respell((JSON.parse(body).text as string).trim(), about.instructions);
+	return JSON.parse(body);
+}
+
+async function transcribe(ctx: ExtensionContext, model: Model, about: Context, audio: Buffer, stop?: AbortSignal) {
+	const ask = (keyterms: string[]) =>
+		post(
+			ctx,
+			"/audio/transcriptions",
+			{
+				model: model.id,
+				input_audio: { data: audio.toString("base64"), format: "wav" },
+				...(keyterms.length && { keyterms }),
+				...(about.before && { prompt: about.before }), // a model that takes no prompt ignores it
+			},
+			stop,
+		);
+	const all = about.terms.slice(0, model.terms);
+	let response = await ask(all);
+	// Some models refuse a glossary that OpenRouter says they take: by its size or by the length of a term.
+	if (response.status === 400 && all.length) response = await ask(all.filter((term) => term.length <= 30).slice(0, 100));
+	return respell(((await answer(model.id, response)).text as string).trim(), about.instructions);
+}
+
+/** The text in English, or as spoken when the user turned that off. */
+async function english(ctx: ExtensionContext, text: string, about: Context, stop?: AbortSignal) {
+	if (config.english === false || !text) return text;
+	const model = config.english ?? ENGLISH;
+	const response = await post(
+		ctx,
+		"/chat/completions",
+		{
+			model,
+			temperature: 0,
+			max_tokens: 200 + text.length,
+			reasoning: { effort: "minimal", exclude: true },
+			messages: [
+				{ role: "system", content: `${RULES} Glossary: ${about.terms.join(", ")}.` },
+				{ role: "user", content: text },
+			],
+		},
+		stop,
+	);
+	const said = (await answer(model, response)).choices?.[0]?.message?.content;
+	if (typeof said !== "string" || !said.trim()) throw new Error(`${model}: no text`);
+	return said.trim();
 }
 
 export default function (pi: ExtensionAPI) {
@@ -171,8 +213,7 @@ export default function (pi: ExtensionAPI) {
 	let release: (() => void) | undefined;
 
 	const show = (ctx: ExtensionContext, line?: string) =>
-		// A blank row on each side keeps it apart from the conversation and from the prompt.
-		ctx.ui.setWidget("voice", line ? () => new Text(line, 1, 1) : undefined);
+		ctx.ui.setWidget("voice", line ? () => new Text(line, 1, 0) : undefined);
 
 	const listen = (ctx: ExtensionContext, one: Take) => {
 		const { theme } = ctx.ui;
@@ -256,8 +297,10 @@ export default function (pi: ExtensionAPI) {
 					pause ? [words(from, pause), words(pause, now)] : [words(from, now), ""],
 				);
 				if (take !== one) return;
-				const text = joined(kept, before, after);
+				const said = joined(kept, before, after);
 				if (pause) [from, kept] = [pause, joined(kept, before)];
+				const text = await english(ctx, said, (about ??= contextOf(ctx)), one.ended.signal);
+				if (take !== one) return;
 				if (one.empty && ctx.ui.getEditorText() === one.draft) ctx.ui.setEditorText(text);
 				one.draft = text;
 			}
@@ -271,7 +314,14 @@ export default function (pi: ExtensionAPI) {
 		if (!audio) return ctx.ui.notify("Voice: there is no recording to send again", "warning");
 		show(ctx, ctx.ui.theme.fg("accent", "◌ Writing what you said"));
 		try {
-			const text = await transcribe(ctx, config.final, contextOf(ctx), audio);
+			const about = contextOf(ctx);
+			const said = await transcribe(ctx, config.final, about, audio);
+			let text = said;
+			try {
+				text = await english(ctx, said, about);
+			} catch (error) {
+				ctx.ui.notify(`Voice: written as spoken, since ${(error as Error).message}`, "warning");
+			}
 			const typed = ctx.ui.getEditorText();
 			if (!text) ctx.ui.notify("Voice: no words heard", "warning");
 			else if (drafted) {
@@ -379,9 +429,17 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	const choose = async (ctx: ExtensionContext) => {
-		const uses = [`Final text: ${config.final.id}`, `Live text: ${config.live?.id ?? "none"}`];
+		const written = () => (config.english === false ? "as spoken" : `in English by ${config.english ?? ENGLISH}`);
+		const uses = [`Final text: ${config.final.id}`, `Live text: ${config.live?.id ?? "none"}`, `Language: ${written()}`];
 		const use = uses.indexOf((await ctx.ui.select("Which speech model?", uses)) ?? "");
 		if (use < 0) return;
+		if (use === 2) {
+			const choice = await ctx.ui.select(uses[2], ["In English", "As spoken"]);
+			if (!choice) return;
+			config.english = choice === "As spoken" ? false : config.english || undefined;
+			writeFileSync(CONFIG, `${JSON.stringify(config, null, 2)}\n`);
+			return ctx.ui.notify(`Voice: text written ${written()}`, "info");
+		}
 		const response = await fetch(`${API}/audio/transcriptions/models`);
 		const { data } = (await response.json()) as { data: { id: string }[] };
 		const models = data
@@ -401,7 +459,7 @@ export default function (pi: ExtensionAPI) {
 	};
 
 	pi.registerCommand("voice", {
-		description: "Choose the speech models, or: terms, retry",
+		description: "Choose the speech models and the language, or: terms, retry",
 		handler: async (args, ctx) => {
 			if (args.trim() === "retry") return write(ctx);
 			if (args.trim() === "terms") return ctx.ui.notify(contextOf(ctx).terms.join(", ") || "No terms", "info");

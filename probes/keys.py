@@ -40,7 +40,7 @@ export class Recorder {
   async close() { clearInterval(this.timer); log("close"); }
 }
 """
-requests, broken = [], set()
+requests, translations, broken = [], [], set()
 
 
 class Api(http.server.BaseHTTPRequestHandler):
@@ -49,12 +49,19 @@ class Api(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        if self.path.endswith("/chat/completions"):
+            said = body["messages"][-1]["content"]
+            translations.append((body["model"], said))
+            status, answer = (503, {"error": {"message": "busy"}}) if "chat" in broken else (200, {"choices": [{"message": {"content": said + " (en)"}}]})
+            return self.reply(status, answer)
         seconds = (len(base64.b64decode(body["input_audio"]["data"])) - 44) / 32000
         final = body["model"].startswith("elevenlabs/")
         requests.append((final, round(seconds, 1)))
         time.sleep(0.3)
         words = " ".join(f"{'Word' if final else 'word'}{i}" for i in range(round(seconds * 2)))
-        status, answer = (503, {"error": {"message": "overloaded"}}) if final in broken else (200, {"text": words})
+        self.reply(*((503, {"error": {"message": "overloaded"}}) if final in broken else (200, {"text": words})))
+
+    def reply(self, status, answer):
         answer = json.dumps(answer).encode()
         try:
             self.send_response(status)
@@ -161,6 +168,7 @@ else:
     release()
     run(1)
     check("the final text takes the place of the draft", parts()[1].startswith("Word0 Word1") and "word" not in parts()[1])
+    check("the draft and the final text are written in English", parts()[1].endswith("(en)") and any(said.startswith("word0") for _, said in translations) and all(model == "google/gemini-3.5-flash-lite" for model, _ in translations))
     clear()
     press(14)
     release()
@@ -252,6 +260,13 @@ else:
     release()
     run(1)
     check("when the live model fails, the final text still comes", parts()[1].startswith("Word0"))
+    broken.clear()
+    clear()
+    broken.add("chat")
+    press(2)
+    release()
+    run(1)
+    check("when the translation fails, the text comes as spoken", parts()[1].startswith("Word0") and "(en)" not in parts()[1] and "written as spoken" in "\n".join(screen.display))
     broken.clear()
     clear()
     press(1)
