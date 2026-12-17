@@ -1,0 +1,21 @@
+{
+  "name": "pi-live-dictation",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Dictation for Pi: hold the space bar, speak, and read your words as you say them.",
+  "keywords": ["pi-package", "pi", "dictation", "speech-to-text", "openrouter"],
+  "license": "Apache-2.0",
+  "author": "Abel Lucas",
+  "repository": { "type": "git", "url": "git+https://github.com/uael/pi-live-dictation.git" },
+  "type": "module",
+  "pi": { "extensions": ["./index.ts"] },
+  "scripts": { "check": "tsc -p ." },
+  "dependencies": { "@handy-computer/recorder": "0.1.0" },
+  "peerDependencies": { "@earendil-works/pi-coding-agent": "*", "@earendil-works/pi-tui": "*" },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@earendil-works/pi-tui": "1.10.0",
+    "@types/node": "^26",
+    "typescript": "^5"
+  }
+}
