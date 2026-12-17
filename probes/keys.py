@@ -111,6 +111,20 @@ def press(seconds):
         run(0.03)
 
 
+def send(*texts, gap=0.3):
+    """Text from a program, such as `rex send`: in one piece, and no release of a key."""
+    for text in texts:
+        os.write(fd, text.encode())
+        run(gap)
+
+
+def opened():
+    """How often the microphone opened, and how often it closed."""
+    with open(log) as f:
+        lines = f.read().split()
+    return lines.count("open"), lines.count("close")
+
+
 def release():
     os.write(fd, b"\x1b[32;1:3u")
 
@@ -160,6 +174,31 @@ else:
         os.write(fd, b"\x1b[%d;1:3u" % ord(char))
         run(0.03)
     check("a tap of the space bar types a space", parts()[1] == "fix the bug")
+    clear()
+    count = opened()[0]
+    send("a bc d  e", " f g", " ", " ", "h  ", "  i")
+    run(1.7)
+    check("sent text keeps each space", parts()[1] == "a bc d  e f g  h    i" and "Listening" not in parts()[0])
+    check("and opens no microphone", opened()[0] == count)
+    clear()
+    send("x", " ", " ", " ", " ", "y", gap=0.18)
+    check("so does each slow space", parts()[1] == "x    y" and opened()[0] == count)
+    clear()
+    send("/voice nothing here", " ", gap=0.1)
+    check("so does a sent command", parts()[1] == "/voice nothing here")
+    clear()
+    send(" ", " ", " ", "x")
+    check("so do spaces sent to an empty prompt", "Listening" not in parts()[0] and "   x" in "\n".join(screen.display))
+    clear()
+    send(" ")
+    run(2)
+    check("a sent space leaves no microphone open", len(set(opened())) == 1)
+    clear()
+    for char in "fix the bug":
+        os.write(fd, char.encode())
+        run(0.03)
+        os.write(fd, b"\x1b[%d;1:3u" % ord(char))
+        run(0.03)
     press(2)
     check("after typed text, the draft stands above the prompt", "word1" in parts()[0] and parts()[1] == "fix the bug")
     release()
@@ -178,6 +217,25 @@ else:
     os.write(fd, b"\x1b[32;1:3u\x15")
     run(1)
     check("a draft that the user removed does not come back", parts()[1] == "")
+    clear()
+    os.write(fd, b" ")
+    run(0.3)
+    os.write(fd, b" " * 9)  # a busy Pi gets the repeats of a while in one piece
+    run(0.03)
+    press(2)
+    check("a busy Pi still sees the key held", parts()[1].startswith("word0") and "Listening" in parts()[0])
+    release()
+    run(1)
+    clear()
+    os.write(fd, b" ")
+    run(0.4)
+    for _ in range(30):
+        os.write(fd, b"\x1b[32;1:2u")  # some terminals say which key is a repeat
+        run(0.05)
+    check("a repeat that the terminal names starts a dictation", parts()[1].startswith("word0"))
+    release()
+    run(1)
+    clear()
     broken.add(True)
     press(2)
     release()

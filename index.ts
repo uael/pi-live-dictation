@@ -10,7 +10,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ExtensionAPI, type ExtensionContext, getAgentDir } from "@earendil-works/pi-coding-agent";
-import { isKeyRelease, isKittyProtocolActive, matchesKey, Text } from "@earendil-works/pi-tui";
+import { isKeyRelease, isKeyRepeat, isKittyProtocolActive, matchesKey, Text } from "@earendil-works/pi-tui";
 import { permissionStatus, Recorder, SPEECH } from "@handy-computer/recorder";
 import { respell, type Said, terms } from "./terms.ts";
 
@@ -20,6 +20,14 @@ const CONFIG = join(getAgentDir(), "voice.json");
 const TERMS = 300;
 /** Without a repeat of the key for this many ms, its release was lost, such as when another window took the focus. */
 const LOST = 1500;
+/**
+ * A terminal can write a repeat as the space that a program or a person types, so only its rhythm tells a held key: an
+ * unbroken run of spaces that lasts for HOLD ms, the last one no more than REPEAT ms after the one before. Spaces that
+ * come within BURST ms are one piece of text.
+ */
+const HOLD = 200;
+const REPEAT = 130;
+const BURST = 5;
 /** Pi folds a longer paste into a marker that hides it. */
 const PASTE = 900;
 /** The recorder gives ten chunks a second. */
@@ -177,6 +185,9 @@ export default function (pi: ExtensionAPI) {
 
 	const open = (ctx: ExtensionContext, empty: boolean): Take => {
 		const one: Take = { chunks: [], levels: [], held: false, empty, draft: "", ended: new AbortController() };
+		one.lost = setTimeout(() => {
+			if (take === one) one.held ? void finish(ctx, one) : drop(one);
+		}, LOST);
 		const recorder = Recorder.open({
 			...SPEECH,
 			framesPerChunk: CHUNK,
@@ -295,8 +306,11 @@ export default function (pi: ExtensionAPI) {
 		await write(ctx, one.empty ? one.draft : "");
 	};
 
-	/** The space bar: up, pressed as a space, or held for a dictation, also one that has ended before the release. */
-	let bar: "up" | "pressed" | "held" = "up";
+	/** Whether the space bar is held for a dictation, also one that has ended before the release. */
+	let held = false;
+	/** The spaces typed in a row with no release, which a dictation takes back. */
+	let spaces = 0;
+	let first = 0;
 	let last = 0;
 	let empty = false;
 
@@ -313,34 +327,44 @@ export default function (pi: ExtensionAPI) {
 				return { consume: true };
 			}
 			if (take && !take.held) drop(take);
+			if (!held) spaces = 0;
 			return undefined;
 		}
-		const was = Date.now() - last < LOST ? bar : "up";
-		last = Date.now();
+		const now = Date.now();
+		const gap = now - last;
+		last = now;
 		if (isKeyRelease(data)) {
-			bar = "up";
+			held = false;
+			spaces = 0;
 			if (take?.held) void finish(ctx, take);
 			else if (take) drop(take);
 			return undefined;
 		}
-		if (was === "up") {
-			bar = "pressed";
-			// In an empty prompt a space starts a dictation: record at once, so that no first word is lost.
-			empty = ctx.ui.getEditorText() === "";
-			if (empty) take ??= open(ctx, empty);
-			return undefined;
+		if (gap > LOST) {
+			held = false;
+			spaces = 0;
 		}
-		if (was === "held") {
-			take?.lost?.refresh();
-			return { consume: true };
+		if (!held) {
+			if (!spaces) {
+				first = now;
+				// In an empty prompt a space starts a dictation: record at once, so that no first word is lost.
+				empty = ctx.ui.getEditorText() === "";
+				if (empty) take ??= open(ctx, empty);
+			}
+			held = isKeyRepeat(data) || (now - first >= HOLD && gap > BURST && gap <= REPEAT);
+			if (!held) {
+				spaces++;
+				take?.lost?.refresh();
+				return undefined;
+			}
+			if (!empty) spaces--; // one stays, between the typed words and the spoken ones
+			const one = (take ??= open(ctx, empty));
+			one.held = true;
+			listen(ctx, one);
+			if (config.live) void draft(ctx, one, config.live);
 		}
-		bar = "held";
-		const one = (take ??= open(ctx, empty));
-		one.held = true;
-		one.lost = setTimeout(() => take === one && void finish(ctx, one), LOST);
-		listen(ctx, one);
-		if (config.live) void draft(ctx, one, config.live);
-		return empty ? { data: "\x7f" } : { consume: true }; // take back the space that the press typed
+		take?.lost?.refresh();
+		return spaces-- > 0 ? { data: "\x7f" } : { consume: true };
 	};
 
 	pi.on("session_start", async (_event, ctx) => {
