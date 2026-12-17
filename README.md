@@ -12,7 +12,7 @@ Dictation for [Pi](https://pi.dev): hold the space bar, speak, and read your wor
 pi install git:github.com/uael/pi-live-dictation
 ```
 
-Then run `/login openrouter` in Pi. It needs a terminal that reports the release of a key (the [Kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/)), such as Ghostty, Kitty, WezTerm or iTerm2. In a terminal that does not, the space bar only types spaces.
+Then run `/login openrouter` in Pi. It needs a terminal that reports the release of a key (the [Kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/)), such as Kitty or Ghostty. In a terminal that does not, the space bar only types spaces.
 
 ## Use
 
@@ -43,7 +43,7 @@ OpenRouter and the provider of each model receive your speech, the glossary and 
 
 ## Cost
 
-With the default models, `elevenlabs/scribe-v2` for the final text and `microsoft/mai-transcribe-2.5` for the live text, an hour of speech costs about $1.50, most of it for the live text.
+With the default models, `elevenlabs/scribe-v2` for the final text and `microsoft/mai-transcribe-2.5` for the live text, an hour of speech costs about $1.15: $0.87 for the live text and $0.28 for the final one.
 
 ## Check
 
