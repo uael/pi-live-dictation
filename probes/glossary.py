@@ -30,14 +30,15 @@ export default function (pi) {
   });
   let done;
   pi.registerCommand("finish", { handler: async () => done() });
-  pi.on("before_provider_request", async (_, ctx) => {
+  pi.on("agent_start", async (_, ctx) => {
     const gate = new Promise(resolve => { done = resolve; });
     ctx.ui.notify(ctx.getSystemPrompt().includes("visible Example.") ? "active" : "wrong catalog");
     await gate;
-    throw Error("offline probe");
+    ctx.abort();
   });
 }
 """)
+    (agent / "settings.json").write_text(json.dumps({"retry": {"enabled": False}}))
     (agent / "models.json").write_text(json.dumps({"providers": {"local": {
         "baseUrl": "http://127.0.0.1:1", "api": "openai-completions", "apiKey": "unused",
         "models": [{"id": "test", "name": "test"}]}}}))
