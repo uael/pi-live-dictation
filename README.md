@@ -48,4 +48,4 @@ With the default models, `elevenlabs/scribe-v2` for the final text and `microsof
 
 ## Check
 
-`npm run check` checks the types. `uvx --with pyte python probes/keys.py` runs each key situation in the real Pi with a fake microphone and a fake OpenRouter.
+`npm run check` checks the types. `python3 probes/glossary.py` checks `/voice terms` before, during and after a run with a custom skill catalog. `uvx --with pyte python probes/keys.py` runs each key situation in the real Pi with a fake microphone and a fake OpenRouter.

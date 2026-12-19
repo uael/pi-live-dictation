@@ -9,7 +9,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type ExtensionAPI, type ExtensionContext, getAgentDir } from "@earendil-works/pi-coding-agent";
+import { type BeforeAgentStartEvent, type ExtensionAPI, type ExtensionContext, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { isKeyRelease, isKeyRepeat, isKittyProtocolActive, matchesKey, Text } from "@earendil-works/pi-tui";
 import { permissionStatus, Recorder, SPEECH } from "@handy-computer/recorder";
 import { respell, type Said, terms } from "./terms.ts";
@@ -113,10 +113,12 @@ function conversation(ctx: ExtensionContext): Said[] {
 	});
 }
 
-/** The system prompt, with the glossary of each skill: it only lists them, and at first the session has read none. */
-function instructions(ctx: ExtensionContext): string {
-	const system = ctx.getSystemPrompt();
-	const skills = [...system.matchAll(/<location>([^<]+)<\/location>/g)].map(([, path]) => {
+/** During a run, an extension can render the catalog without the paths. Outside it Pi uses the default catalog. */
+function instructions(system: string, run?: BeforeAgentStartEvent["systemPromptOptions"]): string {
+	const paths = run && system.includes("<skills>")
+		? run.skills.filter((s) => !s.disableModelInvocation).map((s) => s.filePath)
+		: [...system.matchAll(/<location>([^<]+)<\/location>/g)].map(([, path]) => path);
+	const skills = paths.map((path) => {
 		try {
 			return readFileSync(path, "utf8").match(/^## Glossary$[\s\S]*/m)?.[0] ?? "";
 		} catch {
@@ -131,12 +133,6 @@ interface Context {
 	instructions: string;
 	terms: string[];
 	before: string;
-}
-
-function contextOf(ctx: ExtensionContext): Context {
-	const [given, said] = [instructions(ctx), conversation(ctx)];
-	const before = said.map((one) => one.text).join("\n\n").slice(-1500);
-	return { instructions: given, terms: terms(given, said, TERMS), before };
 }
 
 async function post(ctx: ExtensionContext, path: string, body: object, stop?: AbortSignal) {
@@ -211,6 +207,21 @@ export default function (pi: ExtensionAPI) {
 	let take: Take | undefined;
 	let audio: Buffer | undefined;
 	let release: (() => void) | undefined;
+	let run: BeforeAgentStartEvent["systemPromptOptions"] | undefined;
+
+	pi.on("before_agent_start", (event) => {
+		run = event.systemPromptOptions;
+	});
+	pi.on("agent_settled", () => {
+		run = undefined;
+	});
+
+	function contextOf(ctx: ExtensionContext): Context {
+		const given = instructions(ctx.getSystemPrompt(), run);
+		const said = conversation(ctx);
+		const before = said.map((one) => one.text).join("\n\n").slice(-1500);
+		return { instructions: given, terms: terms(given, said, TERMS), before };
+	}
 
 	const show = (ctx: ExtensionContext, line?: string) =>
 		ctx.ui.setWidget("voice", line ? () => new Text(line, 1, 0) : undefined);
